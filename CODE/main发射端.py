@@ -4,10 +4,11 @@ import radio
 import ssd1306
 import light
 import water
-import dht11
+# import dht11   <-- [原有代码] 注释掉
+import temp    # <-- [新增] 导入 DS18B20 驱动
 
 # 阈值设定
-TH_TEMP = 1    
+TH_TEMP = 0.35  # [修改] DS18B20 精度高，阈值设低一点
 TH_HUM  = 3    
 TH_LUX  = 50   
 TH_RAIN = 50   
@@ -37,12 +38,17 @@ def main():
     # 传感器初始化
     my_light = light.Sensor()
     my_water = water.Sensor()
-    my_dht = dht11.Sensor()
+    # my_dht = dht11.Sensor()  <-- [原有代码] 注释掉
+    my_temp = temp.Sensor()    # <-- [新增]
+    
     NODE_ID = 1
     
     # 计时器
     now = 0                # 通用齿轮
-    last_dht_time = 0      # DHT11 专用齿轮
+    # last_dht_time = 0    <-- [原有代码] 注释掉
+    last_temp_trigger = 0  # [新增] 温度触发计时器
+    last_lux_trigger = 0   # [新增] 光照触发计时器
+    
     last_heartbeat = 0     # 心跳专用齿轮
     oled_off_time = 0      # 熄屏倒计时
     is_oled_on = False
@@ -55,52 +61,69 @@ def main():
     try:
         last_lux = my_light.read()
         last_rain = my_water.read()
-        t_init, h_init = my_dht.read()
+        
+        # t_init, h_init = my_dht.read()  <-- [原有代码] 注释掉
+        t_init, = my_temp.read()   # <-- [新增]
+        
         last_temp = t_init if t_init != 0 else temperature()
-        last_hum = h_init
     except:
         last_lux = 0
         last_rain = 0
         last_temp = 0
-        last_hum = 0
 
-    print("System Running")
+    print("System Running (Manual Trigger Mode)")
 
     while True:
         try:
             now = running_time()
             
-            # 快速齿轮 (每圈都做) 光照和雨滴
-            lux_val = my_light.read()
-            rain_val = my_water.read()
+            # === [新增] 后台引擎 ===
+            # 必须每圈都运行，它们负责检查“时间到了没”
+            my_light.tick()
+            my_temp.tick()
             
-            # 慢速齿轮 (2秒一次) DHT11
-            if now - last_dht_time > 2000:
-                t, h = my_dht.read()
-                # 只有读到有效值才更新缓存 否则用上次的 错误用板载温度
-                if t != 0 or h != 0:
-                    current_temp = t
-                    current_hum = h
-                elif current_temp == 0:
-                    current_temp = temperature()
+            # === [新增] 主程序发号施令 (Start) ===
+            
+            # 1. 光照控制：每 1000ms 触发一次 (既不频繁，又利用了150ms)
+            if now - last_lux_trigger > 1000:
+                my_light.start()
+                last_lux_trigger = now
                 
-                last_dht_time = now # 重置计时
+            # 2. 温度控制：每 2000ms 触发一次
+            if now - last_temp_trigger > 2000:
+                my_temp.start()
+                last_temp_trigger = now
+                
+            # === 数据采集 (Read) ===
+            # 这里是瞬间完成的，读取的是 tick() 刚刚更新好的缓存
+            lux_val = my_light.read()
+            rain_val = my_water.read() # 水位传感器本来就快，直接读
             
+            # 温度读取 (直接读缓存，什么时候读都有值)
+            t = my_temp.read()
+            
+            if t != 0:
+                current_temp = t
+                current_hum = 0
+            elif current_temp == 0:
+                current_temp = temperature()
             
             temp = current_temp
             hum = current_hum
 
+            # === 下面所有逻辑保持原样，完全不用动 ===
+            
             # 变化检测齿轮
             change_lux  = abs(lux_val - last_lux) > TH_LUX
             change_rain = abs(rain_val - last_rain) > TH_RAIN
             change_temp = abs(temp - last_temp) > TH_TEMP
-            change_hum  = abs(hum - last_hum) > TH_HUM
+            # change_hum  = abs(hum - last_hum) > TH_HUM <-- [原有代码] 湿度没了
             
             # 如果有变化则发送
-            if change_lux or change_rain or change_temp or change_hum:
+            if change_lux or change_rain or change_temp:
                 
                 # 组包
-                msg = "ID:{},T:{},H:{},L:{},W:{}".format(NODE_ID, temp, hum, lux_val, rain_val)
+                msg = "ID:{},T:{:.1f},H:{},L:{},W:{}".format(NODE_ID, temp, hum, lux_val, rain_val)
 
                 # 发送三遍确保收到
                 for _ in range(3):
@@ -112,7 +135,7 @@ def main():
                 oled.fill(0)
                 oled.text("CHANGE", 10, 0)
                 oled.text("L:{} W:{}".format(lux_val, rain_val), 0, 16)
-                oled.text("T:{} H:{}".format(temp, hum), 0, 32)
+                oled.text("T:{:.1f}".format(temp), 0, 32)
                 oled.text("Sent", 0, 48)
                 oled.show()
                 
@@ -143,7 +166,8 @@ def main():
                 last_heartbeat = now
             
             # 主循环延时
-            sleep(500)
+            # [关键] 现在的延时可以设很短，让 OLED 动画和无线电接收无比丝滑
+            sleep(20)
 
         except Exception as e:
             pass
