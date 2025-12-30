@@ -27,7 +27,7 @@ categories: [Project Showcase]
 
 ### Level 2: 异步齿轮架构 (The "Gear" Logic)
 - **核心革新**：引入 "齿轮" (Gear/Timer) 概念与 变化检测 (Delta Check)。
-- **硬件环境**：仅使用 板载传感器 (Internal Temp)，尚未引入 DS18B20。
+- **硬件环境**：雨滴光照湿度，尚未引入 DS18B20。
 - **实现**：
   - 设定 sleep(500)，将系统“降频”至 2Hz。
   - 引入 last_temp, last_lux 对比机制，只有数据发生变化（超过阈值）才发送无线电。
@@ -35,7 +35,7 @@ categories: [Project Showcase]
 
 ### Level 3: 读写分离与缓存 (Read Cache & Manual Tick)
 - **核心革新**：引入 缓存一致性 (Cache Coherency) 思想。
-- **背景**：引入外部 I2C 光照传感器，读取耗时较长 (150ms)。
+- **背景**：去除dht11湿度传感器，引入外部 DS8B20 温度传感器，读取耗时较长 (750ms)。
 - **实现**：
   - 将“测量”与“读取”解耦。后台 tick() 负责在空闲时更新缓存。
   - 主程序 read() 操作复杂度降为 O(1)，直接读取内存变量，不再阻塞。
@@ -50,9 +50,8 @@ categories: [Project Showcase]
 
 ### Level 5: 动态变频与深度休眠 (VRR & Deep Sleep) - Final
 - **核心革新**：引入 DVFS (动态频率缩放) 与 外设深度管理。
-- **硬件升级**：正式集成 DS18B20 (1-Wire) 与 水位传感器，并解决单线协议时序问题。
 - **实现**：
-  - VRR 引擎: 系统在 5Hz (巡航) 和 50Hz (战斗) 两种频率间根据事件自动切换。既保证了静默时的极致省电，又保证了交互时的丝滑响应。
+  - VRR 引擎: 系统在 5Hz (待机) 和 50Hz (高频) 两种频率间根据事件自动切换。既保证了静默时的极致省电，又保证了交互时的丝滑响应。
   - All-in-One: 重构驱动层，解决嵌入式文件系统空间不足 (OSError: 28) 问题。
   - Sensor Deep Sleep: 每次 I2C 通信结束后，强制发送 Power Down 指令，切断外设电路。
 
