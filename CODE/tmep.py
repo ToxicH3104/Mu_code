@@ -1,4 +1,4 @@
-# temp.py (DS18B20 Manual Trigger)
+# temp.py
 from microbit import pin1
 import onewire
 import ds18x20
@@ -29,9 +29,6 @@ class Sensor:
             self.roms = []
 
     def start(self):
-        """
-        [新功能] 发起一次温度转换
-        """
         if not self.roms:
             self.scan()
             return
@@ -45,9 +42,7 @@ class Sensor:
                 pass
 
     def tick(self):
-        """
-        [后台引擎] 等待 750ms
-        """
+        # 等待 750ms 读取数据
         if self.state == self.STATE_WAIT:
             if time.ticks_diff(time.ticks_ms(), self.start_time) > 750:
                 try:
