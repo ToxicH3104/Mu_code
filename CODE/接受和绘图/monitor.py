@@ -2,11 +2,24 @@ import serial
 import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation
 import collections
+import time
+import os
+from datetime import datetime
 
 # ================= 配置参数 =================
 COM_PORT = 'COM6'   # Windows 端口 (请确认你的端口号)
 BAUD_RATE = 115200  # Micro:bit 默认波特率
 MAX_POINTS = 50     # 窗口显示多少个数据点
+# ===========================================
+
+# ================= CSV 日志配置 =================
+LOG_DIR = os.path.dirname(os.path.abspath(__file__))
+LOG_FILE = os.path.join(LOG_DIR, f"sensor_log_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv")
+
+# 创建日志文件并写入表头
+with open(LOG_FILE, 'w', encoding='utf-8') as f:
+    f.write("timestamp,datetime,node_id,temperature,humidity,light,rain\n")
+print(f"📝 日志文件: {LOG_FILE}")
 # ===========================================
 
 # 使用 deque 自动管理长度 (先进先出)
@@ -74,6 +87,14 @@ def update(frame):
             # 更新去重缓存
             last_raw_line = raw_str
             print(f"📡 New Event: {raw_str}") # 打印有效数据
+            
+            # === CSV 日志写入 ===
+            with open(LOG_FILE, 'a', encoding='utf-8') as f:
+                now = datetime.now()
+                f.write(f"{now.timestamp()},{now.strftime('%Y-%m-%d %H:%M:%S')},"
+                        f"{sensor_data.get('ID', 0)},{sensor_data.get('T', 0)},"
+                        f"{sensor_data.get('H', 0)},{sensor_data.get('L', 0)},"
+                        f"{sensor_data.get('W', 0)}\n")
             
             # === [核心修复] 数据严格同步入队 ===
             # 1. 先算 X 轴 (计数)
