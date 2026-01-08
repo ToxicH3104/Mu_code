@@ -4,7 +4,7 @@ from matplotlib.animation import FuncAnimation
 import collections
 
 # ================= 配置参数 =================
-COM_PORT = 'COM7'   # Windows 端口 (请确认你的端口号)
+COM_PORT = 'COM7'   # Windows 端口 
 BAUD_RATE = 115200  # Micro:bit 默认波特率
 MAX_POINTS = 50     # 窗口显示多少个数据点
 # ===========================================
@@ -15,7 +15,7 @@ temp_data = collections.deque(maxlen=MAX_POINTS)
 light_data = collections.deque(maxlen=MAX_POINTS)
 rain_data = collections.deque(maxlen=MAX_POINTS)
 
-# 用于去重 (防止重复打印同一条数据)
+# 用于去重
 last_raw_line = ""
 
 # 初始化绘图窗口
@@ -25,7 +25,7 @@ fig.canvas.manager.set_window_title('Micro:bit Environmental Monitor')
 # 打开串口
 try:
     ser = serial.Serial(COM_PORT, BAUD_RATE, timeout=0.1)
-    ser.reset_input_buffer() # 关键：清空之前的缓存垃圾
+    ser.reset_input_buffer() 
     print(f" 成功连接到 {COM_PORT}")
     print(" 等待数据中 ")
 except Exception as e:
@@ -72,7 +72,7 @@ def update(frame):
             
             # 更新去重缓存
             last_raw_line = raw_str
-            print(f"📡 New Event: {raw_str}") # 打印有效数据
+            print(f"New Event: {raw_str}") # 打印有效数据
             
             # === [核心修复] 数据严格同步入队 ===
             # 1. 先算 X 轴 (计数)
