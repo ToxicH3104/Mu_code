@@ -26,11 +26,10 @@ fig.canvas.manager.set_window_title('Micro:bit Environmental Monitor')
 try:
     ser = serial.Serial(COM_PORT, BAUD_RATE, timeout=0.1)
     ser.reset_input_buffer() # 关键：清空之前的缓存垃圾
-    print(f"✅ 成功连接到 {COM_PORT}")
-    print("⏳ 等待数据中... (数据变化时图表会自动更新)")
+    print(f" 成功连接到 {COM_PORT}")
+    print(" 等待数据中 ")
 except Exception as e:
-    print(f"❌ 串口错误: {e}")
-    print("提示：请检查 COM 口是否正确，或是否被 Mu Editor 占用了！")
+    print(f" 串口错误: {e}")
     exit()
 
 def parse_line(line):
