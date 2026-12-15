@@ -1,176 +1,178 @@
-# Micro:bit 分布式环境监测系统开发全录
+# Micro:bit Distributed Environmental Monitoring System: Full Development Record
 
-后续的低功耗改进见 [readme2.md](readme2.md)。仓库里的代码是改进后的 Level 5 版本，本文贴出的是更早的 DHT11 版本。
+The code in this repository is the improved Level 5 version; this document describes the earlier DHT11 version.
 
-## 仓库文件
+## Repository Files
 
-| 路径 | 说明 |
+| Path | Description |
 | :--- | :--- |
-| [`CODE/发射端/main.py`](CODE/发射端/main.py) | 发射端主程序：调度、变化检测、无线电发送、OLED 显示 |
-| [`CODE/发射端/light.py`](CODE/发射端/light.py) | BH1750 光照传感器驱动 |
-| [`CODE/发射端/temp.py`](CODE/发射端/temp.py) | DS18B20 温度读取，依赖 `onewire.py` 和 `ds18x20.py` |
-| [`CODE/发射端/onewire.py`](CODE/发射端/onewire.py) | 1-Wire 总线驱动 |
-| [`CODE/发射端/ds18x20.py`](CODE/发射端/ds18x20.py) | DS18x20 系列驱动 |
-| [`CODE/发射端/water.py`](CODE/发射端/water.py) | 雨滴传感器读取 |
-| [`CODE/发射端/ssd1306.py`](CODE/发射端/ssd1306.py) | OLED 屏幕驱动 |
-| [`CODE/发射端/dht11.py`](CODE/发射端/dht11.py) | DHT11 驱动，旧版使用，现在的 `main.py` 不再调用 |
-| [`CODE/接受和绘图/main.py`](CODE/接受和绘图/main.py) | 接收端 Micro:bit 程序：收无线电、去重、从串口输出 |
-| [`CODE/接受和绘图/monitor.py`](CODE/接受和绘图/monitor.py) | 电脑端实时绘图，运行前把 `COM_PORT` 改成自己的串口 |
-| [`Fig_Out/Figure_1.png`](Fig_Out/Figure_1.png) | 监控曲线截图 |
-| [`Fig_Out/image.png`](Fig_Out/image.png) | 各版本待机电流对比 |
-| [`Fig_Out/gear-model.svg`](Fig_Out/gear-model.svg) | 齿轮模型示意图 |
+| [`CODE/发射端/main.py`](CODE/发射端/main.py) | Transmitter main program: scheduling, change detection, radio transmission, OLED display |
+| [`CODE/发射端/light.py`](CODE/发射端/light.py) | BH1750 light sensor driver |
+| [`CODE/发射端/temp.py`](CODE/发射端/temp.py) | DS18B20 temperature reading; depends on `onewire.py` and `ds18x20.py` |
+| [`CODE/发射端/onewire.py`](CODE/发射端/onewire.py) | 1-Wire bus driver |
+| [`CODE/发射端/ds18x20.py`](CODE/发射端/ds18x20.py) | DS18x20-series driver |
+| [`CODE/发射端/water.py`](CODE/发射端/water.py) | Rain sensor reading |
+| [`CODE/发射端/ssd1306.py`](CODE/发射端/ssd1306.py) | OLED display driver |
+| [`CODE/发射端/dht11.py`](CODE/发射端/dht11.py) | DHT11 driver; used by the old version, the current `main.py` no longer calls it |
+| [`CODE/接受和绘图/main.py`](CODE/接受和绘图/main.py) | Receiver Micro:bit program: receives radio packets, de-duplicates, outputs over serial |
+| [`CODE/接受和绘图/monitor.py`](CODE/接受和绘图/monitor.py) | PC-side real-time plotting; set `COM_PORT` to your own serial port before running |
+| [`Fig_Out/Figure_1.png`](Fig_Out/Figure_1.png) | Monitoring curve screenshot |
+| [`Fig_Out/image.png`](Fig_Out/image.png) | Standby current comparison across versions |
+| [`Fig_Out/gear-model.svg`](Fig_Out/gear-model.svg) | Gear model diagram |
 
-## 摘要 (Abstract)
+## Abstract
 
-> 本项目旨在构建一个基于 **Micro:bit V2** 的低功耗分布式环境监测系统（Distributed Environmental Monitoring System）（其实只是一个小课设。
+> This project builds a low-power distributed environmental monitoring system based on the **Micro:bit V2** (it is really just a small course project).
 
-开发过程经历两个截然不同但紧密关联的阶段：
+The development went through two distinct but closely linked phases:
 
-1. **硬件磨合期 (The Hardware Purgatory)**：遭遇电压冲突、信号干扰、单总线时序异常，通过排列组合（很暴力）排查揭示了共地问题和 P0 引脚陷阱。
-2. **架构重构期 (The Software Renaissance)**：摒弃阻塞编程，引入了 **“齿轮模型” (Gear Model)** （这个比喻可能不是很恰当但是当初的灵感来自于此，毕竟我不是机械专业）的非阻塞调度架构，实现了 10Hz 极速响应与 0.5Hz 传感器保护的平衡。
-
----
-
-## 第一部分：硬件调试
-
-**—— 我们是如何烧掉传感器并学会看原理图的**
-
-### 1.1 项目初衷与硬件选型
-
-我们的目标是搭建一个能够监测 **温度、湿度、光照、雨滴** 的气象站节点，并通过无线电（Radio）回传数据。
-
-| 硬件模块         | 选型型号       | 选用理由                               |
-| :--------------- | :------------- | :------------------------------------- |
-| **主控**   | Micro:bit V2.0 | 板载资源丰富，支持 MicroPython。       |
-| **温湿度** | DHT11          | 成本低，但严苛的时序要求是最大挑战。   |
-| **雨滴**   | MH-RD          | 模拟电压输出，原理简单直观。           |
-| **光照**   | BH1750 (I2C)   | 直接输出 Lux 数值，精度高于光敏电阻。  |
-| **显示**   | SSD1306 OLED   | I2C 接口，足以显示多行数据。           |
-| **电源**   | 锂电池/充电宝  | 便携，但也引入了多电压域共存的复杂性。 |
-
-### 1.2 DHT11 的“静默”与“乱码”：温湿度传感器初次使用中产生的问题
-
-#### 1.2.1 供电电压的抉择
-
-查阅 Datasheet 发现，DHT11 推荐电压 **3.5V - 5.5V**，而 Micro:bit 逻辑电平为 **3.3V**。但是我们做了两个尝试都没有成功
-
-* **尝试 A (3.3V 供电)：** 失败。线损导致实际电压不足，传感器无法驱动。
-* **尝试 B (5V 充电宝供电)：** 读数依然为 0。
-
-**深度排查之后发现了原因- 未共地**
-Micro:bit 由电脑 USB 供电，传感器由充电宝供电。两者的 GND 电位不同，导致信号无法识别。
-
-**修正：** 使用跳线将面包板两侧的 GND 导轨强制连通，统一全系统电位基准。
-
-#### 1.2.2 诡异的“660”数值与悬空引脚
-
-在调试雨滴传感器时，串口监视器死锁在 **660附近 (约 2.1V)**。排除其他干扰变量并询问ai后
-
-> **真相：悬空引脚 (Floating Pin)**
-> Micro:bit 的 ADC 引脚具有极高输入阻抗。当引脚未连接时，它像天线一样捕捉电磁干扰或漏电流，导致读数漂移到中点。
-
-了解到这一点之后，一旦再读到 "660"，我就知道——**物理连接断了**。
-
-#### 1.2.3 Micro:bit V2 的 P0 引脚陷阱
-
-为了布线方便，我曾将 DHT11 接在 **P0**，结果永远读不出数据。
-
-* **原因：** V2 版本的 P0 引脚并联了 **蜂鸣器**。
-* **原理：** 蜂鸣器电路形成了 **低通滤波器**，吃掉了 DHT11 高速信号的上升沿，导致波形畸变。
-
-**P0 是高速数字传感器的“禁区”**
-
-### 1.3 硬件调试的收获
-
-1. **P0 禁区**：永远不要把时序敏感设备（DHT11, WS2812）接在 P0。
-2. **共地**：多电源系统必须物理共地。
-3. **悬空**：读到莫名其妙的固定值（如 660），先查接线，别改代码。
+1. **The Hardware Purgatory**: voltage conflicts, signal interference and 1-Wire timing anomalies. Brute-force trial and error (very brute force) revealed the common-ground problem and the P0 pin trap.
+2. **The Software Renaissance**: dropping blocking programming, I introduced a non-blocking scheduling architecture called the **"Gear Model"** (the metaphor may be a stretch, but it was my inspiration at the time — I am not a mechanical engineer), balancing 10Hz fast response with 0.5Hz sensor protection.
 
 ---
 
-## 第二部分：软件设计
+## Part 1: Hardware Debugging
 
-**—— “齿轮模型”与节能架构**
+**— How we burned up sensors and learned to read schematics**
 
-### 2.1 需求
+### 1.1 Project Goal and Hardware Selection
 
-我们需要同时满足：
+Our goal was to build a weather-station node that monitors **temperature, humidity, light and rain**, and sends data back over Radio.
 
-1. **极速响应**：OLED 反馈延迟 < 0.1秒 (10Hz)。
-2. **传感器保护**：DHT11 采样率 < 1Hz (避免发热死机)。
-3. **系统节能**：无操作 2秒后自动熄灭 OLED，数值未变化不发送无线电、不刷新 OLED。
+| Module | Part | Why we chose it |
+| :--- | :--- | :--- |
+| **Controller** | Micro:bit V2.0 | Rich on-board resources, supports MicroPython. |
+| **Temperature and humidity** | DHT11 | Low cost, but its strict timing is the biggest challenge. |
+| **Rain** | MH-RD | Analog voltage output, simple and intuitive. |
+| **Light** | BH1750 (I2C) | Outputs Lux directly; more accurate than a photoresistor. |
+| **Display** | SSD1306 OLED | I2C interface, enough for several lines of text. |
+| **Power** | Li-ion battery / power bank | Portable, but introduced the complexity of multiple voltage domains. |
 
-如果是简单的 `sleep(2000)`，系统会卡顿，采样率无法达到需求；如果全速运行，传感器会浪费电力甚至挂掉。
+### 1.2 DHT11's "Silence" and "Garbage": First-use Problems with the Temperature/Humidity Sensor
 
-### 2.2 核心架构：“齿轮模型” 
+#### 1.2.1 Choosing the Supply Voltage
 
-我想出了一种非阻塞时间片轮转架构。将主循环 `while True` 视为高速旋转的 **主轴**，各模块是不同传动比的 **齿轮**。
+The datasheet says the DHT11 wants **3.5V - 5.5V**, while the Micro:bit logic level is **3.3V**. We tried two options and neither worked:
 
-* ⚙️ **主轴 (10Hz)**：动力源，全速空转，检测突发事件。
-* ⚙️ **一级小齿轮 (光/雨, 1:1)**：主轴转一圈测一次，保证 **零延迟**。
-* ⚙️ **二级大齿轮 (DHT11, 1:20)**：每 2000ms 啮合一次，保护慢速传感器。
-* ⚙️ **延时离合齿轮 (OLED)**：倒计时触发，用完即走。
-* ⚙️ **独立后台齿轮 (心跳灯, 1:30)**：每 3000ms 闪烁，指示系统存活。
+* **Attempt A (3.3V supply):** failed. Wire losses left the actual voltage too low to drive the sensor.
+* **Attempt B (5V from a power bank):** the reading was still 0.
 
-### 2.3 代码实现精读
+**After digging deeper we found the cause — no common ground.**
+
+The Micro:bit was powered over USB from the computer, the sensor from a power bank. Their GND potentials differed, so the signal could not be recognised.
+
+**Fix:** jumper the GND rails on both sides of the breadboard together so the whole system shares one ground reference.
+
+#### 1.2.2 The Strange "660" Reading and Floating Pins
+
+While debugging the rain sensor, the serial monitor got stuck near **660 (about 2.1V)**. After ruling out other variables and asking an AI:
+
+> **Truth: floating pin.**
+> Micro:bit ADC pins have very high input impedance. When a pin is unconnected it acts like an antenna, picking up electromagnetic interference or leakage current, and the reading drifts to mid-scale.
+
+Once I understood this, whenever I read "660" I knew — **the physical connection is broken**.
+
+#### 1.2.3 The Micro:bit V2 P0 Pin Trap
+
+For easier wiring I once connected the DHT11 to **P0**, and it never read any data.
+
+* **Cause:** on V2, **P0 is shared with the piezo buzzer**.
+* **Why:** the buzzer circuit forms a **low-pass filter** that eats the fast rising edges of the DHT11 signal, distorting the waveform.
+
+**P0 is a no-go zone for fast digital sensors.**
+
+### 1.3 What Hardware Debugging Taught Us
+
+1. **P0 is a no-go zone:** never put timing-sensitive devices (DHT11, WS2812) on P0.
+2. **Common ground:** multi-supply systems must physically share ground.
+3. **Floating pins:** if you read a strange fixed value (like 660), check the wiring first, not the code.
+
+---
+
+## Part 2: Software Design
+
+**— The "Gear Model" and an energy-saving architecture**
+
+### 2.1 Requirements
+
+We needed to satisfy all of these at the same time:
+
+1. **Fast response:** OLED feedback latency < 0.1 seconds (10Hz).
+2. **Sensor protection:** DHT11 sampling rate < 1Hz (avoid self-heating and lock-ups).
+3. **System energy saving:** automatically turn off the OLED after 2 seconds of inactivity; when values do not change, do not transmit radio and do not refresh the OLED.
+
+A plain `sleep(2000)` would make the system sluggish and unable to reach the sampling rate; running at full speed would waste sensor power and could even kill the sensor.
+
+### 2.2 Core Architecture: the "Gear Model"
+
+I came up with a non-blocking time-slice scheduling architecture. Treat the main `while True` loop as a fast-spinning **drive shaft**, and each module as a **gear** with a different transmission ratio.
+
+* ⚙️ **Drive shaft (10Hz):** the power source, spinning at full speed, watching for events.
+* ⚙️ **Small gear (light/rain, 1:1):** measured once per shaft turn — **zero delay**.
+* ⚙️ **Big gear (DHT11, 1:20):** engages every 2000ms to protect the slow sensor.
+* ⚙️ **Delayed clutch gear (OLED):** triggers on a countdown, then leaves immediately.
+* ⚙️ **Independent background gear (heartbeat LED, 1:30):** blinks every 3000ms to show the system is alive.
+
+### 2.3 Code Walkthrough
 
 ```python
-# 计时器初始化
-now = 0                # 通用齿轮
-last_dht_time = 0      # DHT11 专用齿轮
-last_heartbeat = 0     # 心跳专用齿轮
-oled_off_time = 0      # 熄屏倒计时
+# Timer initialisation
+now = 0                # general gear
+last_dht_time = 0      # DHT11 gear
+last_heartbeat = 0     # heartbeat gear
+oled_off_time = 0      # display-off countdown
 is_oled_on = False
 
 while True:
         try:
             now = running_time()
         
-            # 快速齿轮 (每圈都做) 光照和雨滴
+            # Fast gears (every turn): light and rain
             lux_val = my_light.read()
             rain_val = my_water.read()
         
-            # 慢速齿轮 (2秒一次) DHT11
+            # Slow gear (every 2000ms): DHT11
             if now - last_dht_time > 2000:
                 t, h = my_dht.read()
-                # 只有读到有效值才更新缓存 否则用上次的 错误用板载温度
+                # Only update the cache on a valid reading; otherwise keep the
+                # previous value, falling back to the on-board temperature
                 if t != 0 or h != 0:
                     current_temp = t
                     current_hum = h
                 elif current_temp == 0:
                     current_temp = temperature()
             
-                last_dht_time = now # 重置计时
+                last_dht_time = now # reset the timer
         
             temp = current_temp
             hum = current_hum
 
-            # 变化检测齿轮
+            # Change-detection gears
             change_lux  = abs(lux_val - last_lux) > TH_LUX
             change_rain = abs(rain_val - last_rain) > TH_RAIN
             change_temp = abs(temp - last_temp) > TH_TEMP
             change_hum  = abs(hum - last_hum) > TH_HUM
         
-            # 如果有变化则发送
+            # Send if anything changed
             if change_lux or change_rain or change_temp or change_hum:
             
-                # 组包
-                # 发送三遍确保收到
-                # 唤醒 OLED
+                # Pack the message
+                # Send three times to make sure it is received
+                # Wake the OLED
                 ...
-                # 设定 2 秒后熄灭
+                # Schedule display-off in 2 seconds
                 oled_off_time = now + 2000
                 is_oled_on = True
-                # 更新基准值
+                # Update the baseline values
 
-            # Oled 自动熄屏齿轮 （2秒无变化后熄灭）
+            # OLED auto-off gear (off after 2 seconds without change)
             if is_oled_on and now > oled_off_time:
                 oled.fill(0)
                 oled.show()
                 set_oled_power(oled, False)
                 is_oled_on = False
         
-            # 心跳齿轮 (3秒一次)
+            # Heartbeat gear (every 3000ms)
             if now - last_heartbeat > 3000:
                 display.on()
                 display.set_pixel(2, 2, 5) 
@@ -179,93 +181,93 @@ while True:
                 display.off()
                 last_heartbeat = now
         
-            # 主循环延时
+            # Main loop delay
             sleep(500)
 ```
 
-示意图如下（由 Claude 绘制，齿轮大小不按比例）
+The diagram is below (drawn by Claude; gear sizes are not to scale):
 
-![齿轮模型示意图](Fig_Out/gear-model.svg)
+![Gear model diagram](Fig_Out/gear-model.svg)
 
-### 2.4 节能效果分析与工程价值
+### 2.4 Energy-Saving Analysis and Engineering Value
 
-通过这套架构，我们实现了真正的 **“按需计算”**：
+With this architecture we achieved true **on-demand computing**:
 
-* **无线电节能**：只有环境变化时才发射，静默期无线电处于待机状态，功耗极低。这大幅减少了无线信道的拥堵。
-* **显示节能**：OLED 仅在交互时点亮，演示阶段50%以上，实用阶段90%的时间处于黑屏休眠，延长了屏幕寿命和电池续航。
-* **传感器节能**：DHT11 处于低频工作模式，避免无效功耗和自发热。
+* **Radio saving:** only transmits when the environment changes; between events the radio is idle and draws very little power. This also greatly reduces radio-channel congestion.
+* **Display saving:** the OLED lights up only during interaction; it is black/sleeping more than 50% of the time in the demo and 90% in real use, extending screen life and battery runtime.
+* **Sensor saving:** the DHT11 runs at a low frequency, avoiding wasted power and self-heating.
 
-> 这种架构不仅适用于 Micro:bit，对于其他的单线程、资源受限的嵌入式系统，都具有参考价值。
+> This architecture is not only for the Micro:bit; it is also a useful reference for other single-threaded, resource-constrained embedded systems.
 
 ---
 
-## 第三部分：最终成果与系统状态
+## Part 3: Final Result and System Status
 
-经过软硬件的深度重构，目前的系统已经实现了演示的稳定性。
+After the hardware and software refactoring, the system now runs reliably for the demo.
 
-### 3.1 硬件连接 
+### 3.1 Hardware Connections
 
 > [!TIP]
-> 我们最终确定的接线方案规避了所有已知的硬件陷阱：
+> Our final wiring avoids every known hardware trap:
 
-* **P1**: **DHT11 Data** (5V 供电 + 共地) —— 避开了 P0 蜂鸣器干扰，使用 5V 增强信号驱动能力。
-* **P2**: **雨滴传感器 AO** (5V 供电 + 共地) —— 利用了剩余的模拟口，虽然 Micro:bit ADC 只能读到 3.3V，但在演示场景下足够区分“干”与“湿”。
-* **P19/P20**: **I2C 总线** (OLED + BH1750) —— 标准的 I2C 接口，多设备并联。
-* **P0**: **悬空** （不接传感器)。
+* **P1**: **DHT11 Data** (5V supply + common ground) — avoids the P0 buzzer interference and uses 5V for stronger drive.
+* **P2**: **Rain sensor AO** (5V supply + common ground) — uses the spare analog pin; the Micro:bit ADC can only read 3.3V, but that is enough to tell "dry" from "wet" in a demo.
+* **P19/P20**: **I2C bus** (OLED + BH1750) — standard I2C, devices in parallel.
+* **P0**: **unconnected** (no sensor).
 
-### 3.2 软件清单
+### 3.2 Software List
 
-* `main.py`: 核心调度器，实现了齿轮模型。
-* `dht11.py`: 包含校验和验证的严谨驱动，确保数据真实可靠。
-* `light.py`: 采用 0x20 单次测量模式的节能驱动。
-* `water.py`: 基础模拟量读取驱动。
-* `ssd1306.py`: 带有兼容层和内置字库的屏幕驱动，解决了显示乱码和倒置问题。
+* `main.py`: the core scheduler implementing the Gear Model.
+* `dht11.py`: a strict driver with checksum validation for reliable data.
+* `light.py`: a power-saving driver using 0x20 one-shot measurement mode.
+* `water.py`: a basic analog-read driver.
+* `ssd1306.py`: a display driver with a compatibility layer and built-in font, fixing garbled and upside-down output.
 
 ---
 
-## 第四部分：未来展望 
+## Part 4: Future Work
 
-虽然系统已稳定运行，但在 **极致节能** 和 **传感器寿命** 方面，仍有优化空间。
+The system already runs reliably, but there is still room to improve **extreme energy efficiency** and **sensor lifetime**.
 
-### 传感器电源管理的终极方案：GPIO 动态供电
+### The Ultimate Sensor Power Solution: GPIO Dynamic Power
 
-#### 当前痛点
+#### Current Pain Points
 
-目前的雨滴传感器（MH-RD）采用 **5V 且常供电** 模式。
+The current rain sensor (MH-RD) uses a **permanent 5V supply**.
 
-* **能耗问题**：作为一个电阻性负载，只要接通电源，它就无时无刻不在消耗电流。
-* **寿命问题**：最严重的是 **电化学腐蚀**。当感应板上有水且持续通电时，会形成微型电解池，加速金手指镀层的氧化和剥落。
+* **Power:** as a resistive load, it draws current the whole time it is connected.
+* **Lifetime:** worst of all is **electrochemical corrosion**. With water on the sensing pad and power continuously applied, it forms a tiny electrolytic cell that accelerates oxidation and flaking of the gold-finger coating.
 
-#### 拟定解决方案
+#### Proposed Solution
 
-我们计划引入 **GPIO 动态供电** 机制。
+We plan to add a **GPIO dynamic power** mechanism.
 
 > [!NOTE]
-> **原理与逻辑流：**
-> 利用 Micro:bit 的闲置 GPIO 引脚（如 P8）作为电源正极，而非直接接电源轨。
+> **Principle and flow:**
+> Use a spare Micro:bit GPIO pin (e.g. P8) as the positive supply, instead of connecting to the power rail.
 >
-> 1. **平时**：P8 输出 **低电平 (0V)**。传感器断电，功耗为 0，电化学反应彻底停止。
-> 2. **采样瞬间**：
->    * `pin8.write_digital(1)` (供电)
->    * `sleep(10)` (等待电场建立稳定)
->    * `val = pin2.read_analog()` (读取数据)
->    * `pin8.write_digital(0)` (断电)
+> 1. **Normally:** P8 outputs **low (0V)**. The sensor is unpowered, power draw is 0, and electrochemistry stops completely.
+> 2. **At the moment of sampling:**
+>    * `pin8.write_digital(1)` (power on)
+>    * `sleep(10)` (wait for the electric field to settle)
+>    * `val = pin2.read_analog()` (read the data)
+>    * `pin8.write_digital(0)` (power off)
 
-**预期收益：**
+**Expected gains:**
 
-* 传感器功耗降低 **99%**（从 24小时耗电变为每天仅耗电几秒）。
-* 探头寿命延长 **5-10倍**（从几周延长至几个月甚至几年）。
+* Sensor power reduced by **99%** (from 24 hours of draw to a few seconds a day).
+* Probe lifetime extended **5-10x** (from a few weeks to months or even years).
 
-**现实冲突：**
+**Reality check:**
 
-* 为什么这次不做？因为microbit的GPIO输出是3.3V电压，无法满足雨滴传感器的需求。
+* Why not do it this time? Because the Micro:bit GPIO outputs 3.3V, which cannot meet the rain sensor's requirement.
 
 ---
 
-## 结语
+## Closing
 
-从点亮一个 LED 到构建一个具备任务调度、电源管理和无线通讯的物联网节点，提升了我对计算机系统原理的理解和电子工程基础的实践能力。
+From lighting a single LED to building an IoT node with task scheduling, power management and wireless communication, this project improved my understanding of computer systems and my hands-on electronic engineering skills.
 
-## 代码
+## Code
 
-各文件的路径见上面的[仓库文件](#仓库文件)。
+See [Repository Files](#repository-files) above for the path of each file.
